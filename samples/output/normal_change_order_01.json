@@ -16,12 +16,12 @@
     "confidence": 0.9
   },
   "requested_by": {
-    "value": "Michael Anderson",
+    "value": "Michael Anderson, Project Manager",
     "confidence": 0.9
   },
   "description": {
-    "value": null,
-    "confidence": 0.75
+    "value": "Additional electrical work is required to install 12 dedicated power outlets and upgrade the distribution panel in the second-floor office area.",
+    "confidence": 0.9
   },
   "amount": {
     "value": 12750.0,
@@ -35,5 +35,5 @@
     "value": "Pending Approval",
     "confidence": 0.9
   },
-  "needs_review": true
+  "needs_review": false
 }

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from change_order_pipeline.document import read_document
 from change_order_pipeline.validation import build_result
 
@@ -225,3 +227,152 @@ def test_normal_pdf_cross_field_values_are_consistent():
             "approval status is contradictory",
         )
     )
+
+
+def test_negated_approval_is_not_retained_as_approved():
+    candidates = base_candidates()
+    candidates["approval_status"] = candidate("Approved", "Not approved by owner.")
+
+    result, _ = build_result(candidates, "Not approved by owner.")
+
+    assert result.approval_status.value is None
+    assert result.needs_review is True
+
+
+def test_new_contract_total_is_not_change_order_amount():
+    candidates = base_candidates()
+    candidates["amount"] = candidate(485100.0, "New Contract Amount: $485,100")
+
+    result, _ = build_result(candidates, "New Contract Amount: $485,100")
+
+    assert result.amount.value is None
+    assert result.needs_review is True
+
+
+@pytest.mark.parametrize(
+    ("candidate_amount", "evidence", "expected"),
+    [
+        (18450.0, "($18,450.00), a credit", -18450.0),
+        (5000.0, "Amount of this Change Order: ($5,000.00)", -5000.0),
+    ],
+)
+def test_accounting_parentheses_normalize_amount_as_negative(
+    candidate_amount, evidence, expected
+):
+    candidates = base_candidates()
+    candidates["amount"] = candidate(candidate_amount, evidence)
+
+    result, _ = build_result(candidates, evidence)
+
+    assert result.amount.value == expected
+
+
+def test_weeks_are_normalized_to_calendar_days():
+    candidates = base_candidates()
+    candidates["schedule_impact_days"] = candidate(2, "Add 2 weeks")
+
+    result, _ = build_result(candidates, "Add 2 weeks")
+
+    assert result.schedule_impact_days.value == 14
+
+
+def test_inconsistent_schedule_candidate_is_rejected():
+    candidates = base_candidates()
+    candidates["schedule_impact_days"] = candidate(3, "Add 2 weeks")
+
+    result, _ = build_result(candidates, "Add 2 weeks")
+
+    assert result.schedule_impact_days.value is None
+    assert result.needs_review is True
+
+
+def test_no_change_to_duration_normalizes_to_zero_days():
+    candidates = base_candidates()
+    candidates["schedule_impact_days"] = {
+        "value": None,
+        "evidence": None,
+        "model_confidence": 0.96,
+    }
+
+    result, _ = build_result(candidates, "No change to contract duration.")
+
+    assert result.schedule_impact_days.value == 0
+
+
+def test_spelled_out_calendar_days_are_normalized_to_integer():
+    candidates = base_candidates()
+    candidates["schedule_impact_days"] = candidate(4, "four calendar days")
+
+    result, _ = build_result(candidates, "four calendar days")
+
+    assert result.schedule_impact_days.value == 4
+
+
+@pytest.mark.parametrize(
+    ("date_text", "expected"),
+    [
+        ("Issued: November 3, 2026", "2026-11-03"),
+        ("DATE: December 18, 2026", "2026-12-18"),
+        ("12/18/26", "2026-12-18"),
+    ],
+)
+def test_supported_date_formats_normalize_to_iso(date_text, expected):
+    candidates = base_candidates()
+    candidates["date"] = candidate(expected, date_text)
+
+    result, _ = build_result(candidates, date_text)
+
+    assert result.date.value == expected
+
+
+def test_description_paraphrase_is_retained_when_all_content_is_grounded():
+    source = (
+        "Additional electrical work is required to install 12 dedicated power outlets "
+        "and upgrade the distribution panel in the second-floor office area."
+    )
+    description = "Upgrade the distribution panel and install 12 dedicated power outlets."
+    candidates = base_candidates()
+    candidates["description"] = candidate(description, source)
+
+    result, _ = build_result(candidates, source)
+
+    assert result.description.value == description
+
+
+def test_description_with_unsupported_scope_is_rejected():
+    source = "Install 12 dedicated power outlets and upgrade the distribution panel."
+    candidates = base_candidates()
+    candidates["description"] = candidate(
+        "Install 12 outlets and replace the entire electrical service.",
+        source,
+    )
+
+    result, _ = build_result(candidates, source)
+
+    assert result.description.value is None
+    assert result.needs_review is True
+
+
+def test_normal_sample_description_is_supported_from_pdf():
+    sample = (
+        Path(__file__).resolve().parents[1]
+        / "samples"
+        / "input"
+        / "normal_change_order_01.pdf"
+    )
+    source = read_document(sample)
+    description = (
+        "Additional electrical work is required to install 12 dedicated power outlets "
+        "and upgrade the distribution panel in the second-floor office area."
+    )
+    candidates = {
+        "description": candidate(
+            description,
+            "Additional electrical work is required to install 12 dedicated power outlets "
+            "and upgrade the distribution panel in the\nsecond-floor office area.",
+        )
+    }
+
+    result, _ = build_result(candidates, source)
+
+    assert result.description.value == description

@@ -174,7 +174,19 @@ the source document.
 
 A model's self-reported confidence is not a calibrated probability. The current implementation treats it only as a ceiling and requires a source-grounded evidence quote for every non-null value. Across all fields, supported values are capped at 0.90 when the evidence quote has at least 12 characters, or 0.72 when it is shorter; a lower model score caps the result further. Missing values retain a conservative capped score. This is a transparent review heuristic, not a claim of statistical calibration.
 
-To make confidence statistically meaningful, build a labelled evaluation set with human-verified field values, measure field-level precision/recall and calibration (for example Brier score / reliability bins), then fit and validate a calibration mapping on held-out documents. Do not claim calibrated probabilities until that evaluation exists.
+The repository includes a manually labelled evaluation set and a deterministic harness that
+compares it with the saved sample outputs. Run it from the repository root:
+
+```bash
+python scripts/evaluate_confidence.py
+```
+
+The report includes exact-match and per-field accuracy, confidence-bucket counts and observed
+accuracy, and the Brier score. It is a small-sample diagnostic only: these three documents do
+not establish reliable statistical calibration. A meaningful calibration study requires a
+larger labelled dataset, field-level precision/recall and calibration measurements (such as
+Brier score and reliability bins), and validation on held-out documents. Do not treat the
+current confidence values as calibrated probabilities.
 
 OCR quality depends on scan resolution, image contrast, fonts, rotation, language, and document
 layout. Pages containing sideways text, tables, stamps, handwriting, or poor-quality scans may

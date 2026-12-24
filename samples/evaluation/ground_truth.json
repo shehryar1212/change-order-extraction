@@ -1,0 +1,62 @@
+{
+  "dataset_version": 1,
+  "description": "Manually reviewed labels for the three existing sample documents. Dates use ISO 8601; requested_by contains the person's name without their job title.",
+  "documents": [
+    {
+      "id": "normal_change_order_01",
+      "input_file": "normal_change_order_01.pdf",
+      "output_file": "normal_change_order_01.json",
+      "expected": {
+        "project_name": "Riverside Commercial Office Renovation",
+        "contract_number": "RC-2026-014",
+        "change_order_number": "CO-007",
+        "date": "2026-12-18",
+        "requested_by": "Michael Anderson",
+        "description": "Additional electrical work is required to install 12 dedicated power outlets and upgrade the distribution panel in the second-floor office area. This work was not included in the original contract scope.",
+        "amount": 12750.0,
+        "schedule_impact_days": 5,
+        "approval_status": "Pending Approval"
+      },
+      "notes": {}
+    },
+    {
+      "id": "normal_change_order_02_credit",
+      "input_file": "normal_change_order_02_credit.pdf",
+      "output_file": "normal_change_order_02_credit.json",
+      "expected": {
+        "project_name": "Riverside Commercial Office Renovation",
+        "contract_number": "RC-2026-014",
+        "change_order_number": "CO-008",
+        "date": "2026-12-22",
+        "requested_by": "Michael Anderson",
+        "description": "The client has elected to delete the decorative wood ceiling feature in the reception area. This work was included in the original contract scope and will not be performed. The standard ceiling finish will remain.",
+        "amount": -5000.0,
+        "schedule_impact_days": -3,
+        "approval_status": "Pending Approval"
+      },
+      "notes": {}
+    },
+    {
+      "id": "normal_change_order_03_ambiguous",
+      "input_file": "normal_change_order_03_ambiguous.pdf",
+      "output_file": "normal_change_order_03_ambiguous.json",
+      "expected": {
+        "project_name": "Riverside Commercial Office Renovation",
+        "contract_number": null,
+        "change_order_number": "CO-009",
+        "date": "2026-12-23",
+        "requested_by": "Michael Anderson",
+        "description": "Additional fire alarm devices are required in the second-floor corridor following a design review.",
+        "amount": null,
+        "schedule_impact_days": null,
+        "approval_status": null
+      },
+      "notes": {
+        "contract_number": "The contract-number field is blank in the source document.",
+        "amount": "The item summary lists $8,400, the change-order amount is +$8,900, and the revised total does not equal the prior total plus the stated change.",
+        "schedule_impact_days": "The document states an additional duration of 4 days, but the original and revised completion dates are both January 25, 2027; the conflict leaves no unambiguous expected impact.",
+        "approval_status": "The document says Approved in one section and Pending Approval in another."
+      }
+    }
+  ]
+}

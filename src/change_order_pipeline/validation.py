@@ -24,9 +24,70 @@ FIELDS = (
     "approval_status",
 )
 NUMERIC_FIELDS = {"amount", "schedule_impact_days"}
+_MONEY_NUMBER = r"\d[\d,]*(?:\.\d+)?"
 _CURRENCY_AMOUNT_PATTERN = re.compile(
-    r"(?<![\w.])(?P<sign>[+-])?\s*\$\s*(?P<number>\d[\d,]*(?:\.\d+)?)"
+    rf"(?<![\w.])(?P<sign>[+-])?\s*(?P<open_paren>\()?\s*\$\s*"
+    rf"(?P<number>{_MONEY_NUMBER})\s*(?P<close_paren>\))?"
 )
+_AMOUNT_EVIDENCE_PATTERN = re.compile(
+    rf"(?<![\w.])(?:(?P<open_paren>\()\s*(?:[$€£]\s*)?"
+    rf"(?P<paren_number>{_MONEY_NUMBER})\s*\)|"
+    rf"(?P<sign>-)?\s*(?:[$€£]\s*)?(?P<number>{_MONEY_NUMBER}))"
+)
+_EXPLICIT_CHANGE_AMOUNT_PATTERN = re.compile(
+    rf"\b(?:amount\s+of\s+(?:this\s+)?change(?:\s+order)?|"
+    rf"change(?:\s+order)?\s+amount)\s*[:=]?\s*"
+    rf"(?P<sign>[+-])?\s*(?P<open_paren>\()?\s*\$?\s*"
+    rf"(?P<number>{_MONEY_NUMBER})\s*(?P<close_paren>\))?",
+    re.IGNORECASE,
+)
+_CONTRACT_TOTAL_PATTERN = re.compile(
+    r"\b(?:(?:new|revised|original|prior|previous)\s+contract\s+(?:amount|total)|"
+    r"contract\s+amount\s+prior\s+to)\b",
+    re.IGNORECASE,
+)
+_DATE_EXPRESSION = re.compile(
+    r"\b(?:[A-Za-z]+\s+\d{1,2},?\s+\d{2,4}|"
+    r"\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}-\d{1,2}-\d{2,4}|"
+    r"\d{4}-\d{1,2}-\d{1,2})\b"
+)
+_NO_CHANGE_DURATION_PATTERN = re.compile(
+    r"\bno\s+change\s+to\s+(?:the\s+)?(?:contract\s+)?duration\b",
+    re.IGNORECASE,
+)
+_SCHEDULE_DURATION_PATTERN = re.compile(
+    r"\b(?P<prefix>additional\s+duration|schedule\s+(?:extension|reduction|acceleration)|"
+    r"add(?:ed)?|extend(?:ed)?|delay(?:ed)?|reduce(?:d)?|"
+    r"accelerat(?:e|ion|ed)|shorten(?:ed)?)(?:\s+by)?\s*:?\s*"
+    r"(?P<number>\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve)\s+(?P<unit>calendar\s+days?|days?|weeks?)\b",
+    re.IGNORECASE,
+)
+_SCHEDULE_BARE_DURATION_PATTERN = re.compile(
+    r"\b(?P<number>\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve)\s+(?P<unit>calendar\s+days?|days?|weeks?)\b",
+    re.IGNORECASE,
+)
+_NUMBER_WORDS = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+_DESCRIPTION_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from",
+    "in", "into", "is", "it", "of", "on", "or", "the", "this", "to", "was",
+    "were", "will", "with",
+}
 _TRACE_SECRET_PATTERNS = (
     re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b"),
@@ -40,6 +101,89 @@ _TRACE_SECRET_PATTERNS = (
 
 def _normalize_for_match(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip().casefold()
+
+
+def _date_from_text(text: str) -> date | None:
+    normalized = re.sub(r"(?<=\d)\s+(?=\d)", "", text)
+    match = _DATE_EXPRESSION.search(normalized)
+    if not match:
+        return None
+    date_text = match.group()
+    for date_format in (
+        "%B %d, %Y",
+        "%B %d %Y",
+        "%b %d, %Y",
+        "%b %d %Y",
+        "%m/%d/%Y",
+        "%m/%d/%y",
+        "%m-%d-%Y",
+        "%m-%d-%y",
+        "%Y-%m-%d",
+        "%d %B %Y",
+        "%d %b %Y",
+    ):
+        try:
+            return datetime.strptime(date_text, date_format).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _schedule_evidence_values(
+    text: str, allow_bare_duration: bool = False
+) -> list[tuple[int, int, str]]:
+    matches: list[tuple[int, int, str]] = []
+    occupied_spans: list[tuple[int, int]] = []
+
+    for match in _NO_CHANGE_DURATION_PATTERN.finditer(text):
+        matches.append((0, 0, match.group()))
+        occupied_spans.append(match.span())
+
+    duration_matches = list(_SCHEDULE_DURATION_PATTERN.finditer(text))
+    for match in duration_matches:
+        quantity_text = match.group("number").casefold()
+        quantity = int(quantity_text) if quantity_text.isdigit() else _NUMBER_WORDS[quantity_text]
+        prefix = match.group("prefix").casefold()
+        unit = match.group("unit").casefold()
+        sign = -1 if re.search(r"reduction|acceleration|reduce|accelerat|shorten", prefix) else 1
+        signed_quantity = sign * quantity
+        days = signed_quantity * (7 if "week" in unit else 1)
+        matches.append((days, signed_quantity, match.group()))
+        occupied_spans.append(match.span())
+
+    if allow_bare_duration:
+        for match in _SCHEDULE_BARE_DURATION_PATTERN.finditer(text):
+            if any(
+                match.start() >= start and match.end() <= end
+                for start, end in occupied_spans
+            ):
+                continue
+            quantity_text = match.group("number").casefold()
+            quantity = int(quantity_text) if quantity_text.isdigit() else _NUMBER_WORDS[quantity_text]
+            unit = match.group("unit").casefold()
+            days = quantity * (7 if "week" in unit else 1)
+            matches.append((days, quantity, match.group()))
+
+    return matches
+
+
+def _description_tokens(text: str) -> set[str]:
+    tokens = {
+        token
+        for token in re.findall(r"[a-z0-9]+", text.casefold())
+        if token not in _DESCRIPTION_STOP_WORDS
+    }
+    return {
+        token[:-1] if token.endswith("s") and not token.endswith("ss") else token
+        for token in tokens
+    }
+
+
+def _description_is_supported(value: str, evidence: str) -> bool:
+    if _normalize_for_match(value) in _normalize_for_match(evidence):
+        return True
+    value_tokens = _description_tokens(value)
+    return bool(value_tokens) and any(value_tokens <= _description_tokens(x) for x in re.split(r"[.!?;]\s+|\n{2}", evidence,))
 
 
 def _evidence_is_present(evidence: Any, source: str) -> bool:
@@ -105,43 +249,53 @@ def _value_supported(value: Any, evidence: Any, expected_type: type, field_name:
 
     if expected_type is str:
         if field_name == "date":
-            try:
-                target = date.fromisoformat(value)
-            except (TypeError, ValueError):
-                return False
-            # Accept common written and numeric date forms, but only if the quoted
-            # evidence itself parses to the exact normalized calendar date.
-            candidates = [
-                "%B %d, %Y", "%b %d, %Y", "%m/%d/%Y", "%m-%d-%Y",
-                "%Y-%m-%d", "%d %B %Y", "%d %b %Y",
-            ]
-            date_quote = re.sub(r"(?<=\d)\s+(?=\d)", "", quote.replace("Date:", "").strip())
-            for fmt in candidates:
-                try:
-                    if datetime.strptime(date_quote, fmt).date() == target:
-                        return True
-                except ValueError:
-                    continue
-            return normalized_quote.find(target.isoformat()) >= 0
+            target = _date_from_text(value)
+            return target is not None and _date_from_text(quote) == target
         if field_name in {"contract_number", "change_order_number"}:
             compact_value = re.sub(r"\s+", "", _normalize_for_match(value))
             compact_quote = re.sub(r"\s+", "", normalized_quote)
             return compact_value in compact_quote
+        if (
+            field_name == "approval_status"
+            and _normalize_for_match(value) == "approved"
+            and re.search(
+                r"\b(?:not(?:\s+yet)?|never)\s+(?:been\s+)?approved\b|\bunapproved\b",
+                quote,
+                re.IGNORECASE,
+            )
+        ):
+            return False
+        if field_name == "description":
+            return _description_is_supported(value, quote)
         return _normalize_for_match(value) in normalized_quote
 
     if expected_type in (int, float):
+        if field_name == "schedule_impact_days":
+            schedule_values = _schedule_evidence_values(quote, allow_bare_duration=True)
+            if schedule_values:
+                distinct_values = {days for days, _, _ in schedule_values}
+                return len(distinct_values) == 1 and float(value) in distinct_values
+
+        if field_name == "amount" and _CONTRACT_TOTAL_PATTERN.search(quote):
+            explicit_change_amounts = [
+                _amount_from_match(match)
+                for match in _EXPLICIT_CHANGE_AMOUNT_PATTERN.finditer(quote)
+            ]
+            if not any(
+                math.isclose(float(value), amount, rel_tol=1e-9, abs_tol=1e-9)
+                for amount in explicit_change_amounts
+            ):
+                return False
+
         # Compare numeric tokens after removing common thousands separators. Currency
         # symbols are ignored, while sign/direction is checked by business rules.
-        tokens = re.finditer(
-            r"(?<![\w.])(?P<sign>-)?\s*(?:[$€£]\s*)?(?P<number>\d[\d,]*(?:\.\d+)?)",
-            quote,
-        )
-        for token in tokens:
+        for token in _AMOUNT_EVIDENCE_PATTERN.finditer(quote):
+            number_text = token.group("paren_number") or token.group("number")
             try:
-                number = float(token.group("number").replace(",", ""))
+                number = float(number_text.replace(",", ""))
             except ValueError:
                 continue
-            if token.group("sign"):
+            if token.group("sign") == "-" or token.group("open_paren"):
                 number = -number
             if not math.isclose(abs(number), abs(float(value)), rel_tol=1e-9, abs_tol=1e-9):
                 continue
@@ -168,13 +322,83 @@ def _value_supported(value: Any, evidence: Any, expected_type: type, field_name:
 
 def _amount_from_match(match: re.Match[str]) -> float:
     amount = float(match.group("number").replace(",", ""))
-    return -amount if match.group("sign") == "-" else amount
+    accounting_negative = bool(match.group("open_paren") and match.group("close_paren"))
+    return -amount if match.group("sign") == "-" or accounting_negative else amount
+
+
+def _normalize_amount_from_evidence(value: float, evidence: Any) -> float:
+    if not isinstance(evidence, str):
+        return value
+    for match in _CURRENCY_AMOUNT_PATTERN.finditer(evidence):
+        amount = _amount_from_match(match)
+        if math.isclose(abs(amount), abs(value), rel_tol=1e-9, abs_tol=1e-9) and (
+            match.group("sign") == "-"
+            or (
+                match.group("open_paren") and match.group("close_paren")
+            )
+        ):
+            return -abs(value)
+    return value
+
+
+def _schedule_candidate_number(value: Any) -> tuple[int | None, bool]:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value, True
+    if isinstance(value, str):
+        normalized = value.strip().casefold()
+        if normalized.isdigit():
+            return int(normalized), True
+        if normalized in _NUMBER_WORDS:
+            return _NUMBER_WORDS[normalized], True
+    return None, False
+
+
+def _normalize_schedule_from_evidence(
+    raw_value: Any, evidence: Any, source: str
+) -> tuple[int | None, Any, bool, bool]:
+    source_matches = _schedule_evidence_values(source)
+    quote_is_present = _evidence_is_present(evidence, source)
+    evidence_matches = (
+        _schedule_evidence_values(evidence, allow_bare_duration=True)
+        if quote_is_present
+        else []
+    )
+    matches = source_matches + evidence_matches
+    if not matches:
+        return None, evidence, False, isinstance(raw_value, int) and not isinstance(raw_value, bool)
+
+    distinct_days = {days for days, _, _ in matches}
+    if len(distinct_days) != 1:
+        return None, evidence, True, True
+    days = next(iter(distinct_days))
+    source_quantities = {quantity for _, quantity, _ in matches}
+    raw_quantity, type_valid = _schedule_candidate_number(raw_value)
+    if raw_value is None:
+        type_valid = True
+    accepted_quantities = source_quantities | {days}
+    accepted_quantities.update(abs(quantity) for quantity in source_quantities)
+    accepted_quantities.add(abs(days))
+    if raw_value is not None and (
+        not type_valid or raw_quantity not in accepted_quantities
+    ):
+        return None, evidence, True, type_valid
+
+    matching_evidence = next(
+        (match_text for match_days, _, match_text in evidence_matches if match_days == days),
+        None,
+    )
+    if matching_evidence is None:
+        matching_evidence = next(
+            match_text for match_days, _, match_text in source_matches if match_days == days
+        )
+    return days, matching_evidence, True, type_valid
 
 
 def _labeled_amount(source: str, label: str) -> float | None:
     match = re.search(
-        rf"\b{re.escape(label)}\s*:\s*(?P<sign>[+-])?\s*\$?\s*"
-        r"(?P<number>\d[\d,]*(?:\.\d+)?)",
+        rf"\b{re.escape(label)}\s*:\s*(?P<sign>[+-])?\s*"
+        rf"(?P<open_paren>\()?\s*\$?\s*(?P<number>{_MONEY_NUMBER})\s*"
+        r"(?P<close_paren>\))?",
         source,
         re.IGNORECASE,
     )
@@ -183,16 +407,13 @@ def _labeled_amount(source: str, label: str) -> float | None:
 
 def _labeled_date(source: str, label: str) -> date | None:
     match = re.search(
-        rf"\b{re.escape(label)}\s*:\s*([A-Za-z]+\s+\d{{1,2}},\s+\d{{4}})",
+        rf"\b{re.escape(label)}\s*:\s*",
         source,
         re.IGNORECASE,
     )
     if not match:
         return None
-    try:
-        return datetime.strptime(match.group(1), "%B %d, %Y").date()
-    except ValueError:
-        return None
+    return _date_from_text(source[match.end() :])
 
 
 def _trace_value(value: Any, limit: int = 1000) -> tuple[Any, bool]:
@@ -271,16 +492,24 @@ def _evaluate_field(
     raw_value = candidate.get("value")
     evidence = candidate.get("evidence")
     model_confidence = candidate.get("model_confidence", 0.0)
-    evidence_found = _evidence_is_present(evidence, source)
     type_valid = True
 
-    if raw_value is None:
+    if field_name == "schedule_impact_days":
+        normalized, evidence, schedule_was_parsed, type_valid = (
+            _normalize_schedule_from_evidence(raw_value, evidence, source)
+        )
+        if not schedule_was_parsed:
+            type_valid = isinstance(raw_value, int) and not isinstance(raw_value, bool)
+            normalized = raw_value if type_valid else None
+    elif raw_value is None:
         normalized = None
     elif expected_type is str:
         type_valid = isinstance(raw_value, str)
-        normalized = (
-            raw_value.strip() if type_valid and raw_value.strip() else None
-        )
+        normalized = raw_value.strip() if type_valid and raw_value.strip() else None
+        if normalized is not None and field_name == "date":
+            parsed_date = _date_from_text(normalized)
+            if parsed_date is not None:
+                normalized = parsed_date.isoformat()
         if normalized is not None and field_name in {"contract_number", "change_order_number"}:
             normalized = re.sub(r"(?<=-)\s+|(?<=\d)\s+(?=\d)", "", normalized)
     elif expected_type is int:
@@ -295,12 +524,15 @@ def _evaluate_field(
         )
         if type_valid:
             normalized = float(raw_value)
+            if field_name == "amount":
+                normalized = _normalize_amount_from_evidence(normalized, evidence)
         else:
             normalized = None
     else:
         type_valid = False
         normalized = None
 
+    evidence_found = _evidence_is_present(evidence, source)
     evidence_supports_candidate = (
         normalized is not None
         and evidence_found
@@ -315,8 +547,10 @@ def _evaluate_field(
     rejected = raw_value is not None and retained_value is None
     normalized_value = retained_value is not None and not _same_value(raw_value, retained_value)
     reasons: list[str] = []
-    if raw_value is None:
+    if raw_value is None and retained_value is None:
         reasons.append("The model returned no value.")
+    elif raw_value is None:
+        reasons.append("Value was derived from explicit source evidence.")
     elif rejected:
         if not type_valid:
             reasons.append(f"Candidate type does not match expected {expected_type.__name__}.")
@@ -432,27 +666,21 @@ def _validate_cross_field_rules(source: str) -> list[str]:
     issues: list[str] = []
     original_completion = _labeled_date(source, "Original Completion Date")
     revised_completion = _labeled_date(source, "Revised Project Completion Date")
-    duration_match = re.search(
-        r"\b(?P<label>Additional Duration|Schedule Extension|Schedule Reduction|"
-        r"Schedule Acceleration)\s*:\s*(?P<days>\d+)\s+calendar\s+days\b",
-        source,
-        re.IGNORECASE,
-    )
-    if original_completion and revised_completion and duration_match:
-        duration = int(duration_match.group("days"))
-        if duration_match.group("label").casefold() in {
-            "schedule reduction",
-            "schedule acceleration",
-        }:
-            duration = -duration
-        expected_completion = original_completion + timedelta(days=duration)
-        if revised_completion != expected_completion:
-            issues.append(
-                "schedule duration conflicts with completion dates: "
-                f"{duration_match.group('days')} calendar days implies "
-                f"{expected_completion.isoformat()}, but the revised date is "
-                f"{revised_completion.isoformat()}"
-            )
+    schedule_values = _schedule_evidence_values(source)
+    distinct_schedule_values = {days for days, _, _ in schedule_values}
+    if original_completion and revised_completion and schedule_values:
+        if len(distinct_schedule_values) > 1:
+            issues.append("schedule impact is contradictory across the document")
+        else:
+            duration = next(iter(distinct_schedule_values))
+            stated_duration = schedule_values[0][2]
+            expected_completion = original_completion + timedelta(days=duration)
+            if revised_completion != expected_completion:
+                issues.append(
+                    "schedule duration conflicts with completion dates: "
+                    f"{stated_duration} implies {expected_completion.isoformat()}, "
+                    f"but the revised date is {revised_completion.isoformat()}"
+                )
 
     summary_section = re.search(
         r"Summary Description\s*:.*?Original Contract Amount\s*:",
