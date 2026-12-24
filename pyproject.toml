@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "change-order-extraction"
+version = "0.1.0"
+description = "Evidence-grounded extraction and validation of construction change orders"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "openai>=1.40.0",
+  "pydantic>=2.7.0",
+  "jsonschema>=4.22.0",
+  "pymupdf>=1.24.0",
+  "pytesseract>=0.3.13",
+  "Pillow>=10.0.0",
+  "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.2.0", "pytest-cov>=5.0.0", "ruff>=0.5.0"]
+
+[project.scripts]
+extract = "change_order_pipeline.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.setuptools.package-data]
+change_order_pipeline = ["schema/*.json"]

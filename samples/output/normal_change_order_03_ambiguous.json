@@ -1,0 +1,39 @@
+{
+  "project_name": {
+    "value": "Riverside Commercial Office Renovation",
+    "confidence": 0.9
+  },
+  "contract_number": {
+    "value": null,
+    "confidence": 0.75
+  },
+  "change_order_number": {
+    "value": "CO-009",
+    "confidence": 0.9
+  },
+  "date": {
+    "value": "2026-12-23",
+    "confidence": 0.9
+  },
+  "requested_by": {
+    "value": "Michael Anderson, Project Manager",
+    "confidence": 0.9
+  },
+  "description": {
+    "value": "Additional fire alarm devices are required in the second-floor corridor following a design review.",
+    "confidence": 0.9
+  },
+  "amount": {
+    "value": null,
+    "confidence": 0.75
+  },
+  "schedule_impact_days": {
+    "value": 4,
+    "confidence": 0.9
+  },
+  "approval_status": {
+    "value": null,
+    "confidence": 0.75
+  },
+  "needs_review": true
+}

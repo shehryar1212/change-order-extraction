@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/change-order-extraction/output.schema.json",
+  "title": "Change Order Extraction Result",
+  "description": "One extracted construction change order. Each field carries a value and confidence score.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project_name", "contract_number", "change_order_number", "date",
+    "requested_by", "description", "amount", "schedule_impact_days",
+    "approval_status", "needs_review"
+  ],
+  "properties": {
+    "project_name": { "$ref": "#/$defs/stringField" },
+    "contract_number": { "$ref": "#/$defs/stringField" },
+    "change_order_number": { "$ref": "#/$defs/stringField" },
+    "date": { "$ref": "#/$defs/stringField" },
+    "requested_by": { "$ref": "#/$defs/stringField" },
+    "description": { "$ref": "#/$defs/stringField" },
+    "amount": { "$ref": "#/$defs/numberField" },
+    "schedule_impact_days": { "$ref": "#/$defs/integerField" },
+    "approval_status": { "$ref": "#/$defs/stringField" },
+    "needs_review": { "type": "boolean" }
+  },
+  "$defs": {
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "stringField": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "confidence"],
+      "properties": {
+        "value": { "type": ["string", "null"] },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      }
+    },
+    "numberField": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "confidence"],
+      "properties": {
+        "value": { "type": ["number", "null"] },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      }
+    },
+    "integerField": {
+      "type": "object", "additionalProperties": false,
+      "required": ["value", "confidence"],
+      "properties": {
+        "value": { "type": ["integer", "null"] },
+        "confidence": { "$ref": "#/$defs/confidence" }
+      }
+    }
+  }
+}

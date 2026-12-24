@@ -1,0 +1,39 @@
+{
+  "project_name": {
+    "value": "Riverside Commercial Office Renovation",
+    "confidence": 0.9
+  },
+  "contract_number": {
+    "value": "RC-2026-014",
+    "confidence": 0.9
+  },
+  "change_order_number": {
+    "value": "CO-007",
+    "confidence": 0.9
+  },
+  "date": {
+    "value": "2026-12-18",
+    "confidence": 0.9
+  },
+  "requested_by": {
+    "value": "Michael Anderson",
+    "confidence": 0.9
+  },
+  "description": {
+    "value": null,
+    "confidence": 0.75
+  },
+  "amount": {
+    "value": 12750.0,
+    "confidence": 0.9
+  },
+  "schedule_impact_days": {
+    "value": 5,
+    "confidence": 0.9
+  },
+  "approval_status": {
+    "value": "Pending Approval",
+    "confidence": 0.9
+  },
+  "needs_review": true
+}
