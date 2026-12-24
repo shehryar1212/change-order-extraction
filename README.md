@@ -2,6 +2,12 @@
 
 A small, evidence-grounded pipeline that extracts construction change-order fields from PDF or text documents and emits one validated JSON object.
 
+## Pipeline flow
+
+`Document → Text extraction / OCR → LLM extraction → Evidence verification → Field and cross-field validation → JSON output`
+
+The LLM proposes values and supporting source quotes. The application checks those quotes against the original document, normalizes supported values, applies deterministic validation rules, and flags uncertain or inconsistent results for review.
+
 ## Current implementation
 
 - PDF selectable-text extraction with PyMuPDF, automatic per-page Tesseract OCR fallback, and UTF-8 `.txt` / `.md` ingestion.
@@ -40,11 +46,11 @@ development setup installs these automatically.
 **Windows:**
 
 1. Install Tesseract OCR (the standard installer installs it under
-   `C:\Program Files\Tesseract-OCR\tesseract.exe`).
-2. Add `C:\Program Files\Tesseract-OCR` to `PATH`, or set `TESSERACT_CMD` in `.env` or the
+   `C:\\Program Files\\Tesseract-OCR\\tesseract.exe`).
+2. Add `C:\\Program Files\\Tesseract-OCR` to `PATH`, or set `TESSERACT_CMD` in `.env` or the
    process environment:
    ```powershell
-   $env:TESSERACT_CMD = "C:\Program Files\Tesseract-OCR\tesseract.exe"
+   $env:TESSERACT_CMD = "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
    ```
 
 **macOS:**
@@ -81,17 +87,20 @@ Set `TESSERACT_CMD` to override automatic detection.
 ## Run
 
 Use the Python module command as the Windows-friendly default:
+
 ```bash
 python -m change_order_pipeline extract FILE=samples/input/sample_change_order.txt
 ```
 
 The installed `extract` console command is also available:
+
 ```bash
 extract FILE=samples/input/sample_change_order.txt
 ```
 
 As an optional shortcut, the Makefile target can be used when GNU Make is installed
 (GNU Make is not included with Windows):
+
 ```bash
 make extract FILE=samples/input/sample_change_order.txt
 ```
@@ -147,10 +156,19 @@ review or a labeled calibration evaluation.
 Every extracted field has this shape:
 
 ```json
-{"value": "...", "confidence": 0.85}
+{
+  "project_name": {"value": "Riverside Office Renovation", "confidence": 0.90},
+  "amount": {"value": 12750.0, "confidence": 0.90},
+  "needs_review": false
+}
 ```
 
-`needs_review` is true when a business rule fails or any field confidence falls below `CONFIDENCE_REVIEW_THRESHOLD` (default `0.80`). See `schema/output.schema.json`.
+The example is abbreviated; the actual output includes all required fields. Each field is an
+object containing `value` and `confidence`. A value is null when it cannot be supported by
+the source document.
+
+`needs_review` is true when a business rule fails or any field confidence falls below
+`CONFIDENCE_REVIEW_THRESHOLD` (default `0.80`). See `schema/output.schema.json`.
 
 ## Confidence and limitations
 
